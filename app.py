@@ -11,7 +11,7 @@ from google.genai import types
 st.set_page_config(page_title="صانع الأسئلة الوزارية", page_icon="📝")
 st.title("📝 صانع الأسئلة الوزارية من يوتيوب")
 
-MODELS = ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash"]
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]
 TYPES = {
     "fill": "املأ الفراغات الآتية بما يناسبها",
     "mcq": "اختر الإجابة الصحيحة",
@@ -19,7 +19,13 @@ TYPES = {
     "explain": "علّل ما يأتي",
     "enum": "عدّد ما يأتي",
     "define": "عرّف ما يأتي",
+    "compare": "قارن بين ما يأتي",
+    "happen": "ماذا يحدث في الحالات الآتية",
+    "term": "اكتب المصطلح العلمي الدال على العبارات الآتية",
+    "correct": "صحّح ما تحته خط في العبارات الآتية",
+    "other": "أجب عمّا يأتي",
 }
+TWO_ITEMS = {"enum", "compare"}
 LETTERS = "أبجدهوزحطي"
 
 JSON_EXAMPLE = (
@@ -65,7 +71,9 @@ def build_prompt(selected, n_items, history):
         "شكل الامتحان:",
         "- 6 أسئلة بالضبط، والطالب يجيب عن 5 فقط.",
         "- كل سؤال يتكوّن من فرعين: (أ) و (ب)، وكل فرع من نوع مختلف.",
-        "- كل فرع يحتوي على " + str(n_items) + " نقاط.",
+        '- فرع "enum" (عدّد) وفرع "compare" (قارن) يحتوي كل منهما على نقطتين فقط بالضبط.',
+        "- بقية الأنواع كل فرع يحتوي على " + str(n_items) + " نقاط.",
+        '- إذا ذكر المدرس أسئلة وزارية بصيغة غير موجودة في القائمة، ضعها في فرع من نوع "other" واكتب في حقل "q" السؤال بصيغته الوزارية كما هي.',
         "- استخدم هذه الأنواع ووزّعها على الأسئلة بشكل متوازن:",
         kinds,
         "",
@@ -84,8 +92,30 @@ def build_prompt(selected, n_items, history):
     return "\n".join(lines)
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def available_models(api_key):
+    try:
+        client = genai.Client(api_key=api_key)
+        names = []
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            actions = getattr(m, "supported_actions", None) or []
+            if "flash" in name and "generateContent" in actions and "image" not in name \
+                    and "tts" not in name and "live" not in name and "audio" not in name:
+                names.append(name)
+        names.sort(key=lambda n: ("lite" in n, "preview" in n or "exp" in n, n), reverse=False)
+        names.sort(key=lambda n: re.findall(r"\d+\.\d+", n)[0] if re.findall(r"\d+\.\d+", n) else "0",
+                   reverse=True)
+        return names[:4]
+    except Exception:
+        return []
+
+
 def call_gemini(source, prompt, status):
-    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    api_key = st.secrets["GEMINI_API_KEY"]
+    client = genai.Client(api_key=api_key)
+    models = available_models(api_key) or MODELS
+    errors = []
     if source["kind"] == "text":
         contents = prompt + "\n\nنص الفيديو:\n" + source["data"]
         config = types.GenerateContentConfig(response_mime_type="application/json")
@@ -98,17 +128,22 @@ def call_gemini(source, prompt, status):
             response_mime_type="application/json",
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW,
         )
-    for model in MODELS:
+    for model in models:
         for attempt in range(3):
             try:
                 resp = client.models.generate_content(model=model, contents=contents, config=config)
                 data = json.loads(resp.text)
                 if data.get("questions"):
                     data["questions"] = data["questions"][:6]
+                    for qu in data["questions"]:
+                        for part in qu.get("parts", []):
+                            if part.get("type") in TWO_ITEMS:
+                                part["items"] = part.get("items", [])[:2]
                     return data
             except Exception as e:
                 msg = str(e)
-                ss.last_error = msg[:300]
+                errors.append(model + ": " + msg[:150])
+                ss.last_error = "\n\n".join(errors[-4:])
                 if "404" in msg or "400" in msg or "NOT_FOUND" in msg:
                     break
                 if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
