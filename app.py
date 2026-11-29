@@ -95,6 +95,10 @@ def call_gemini(source, prompt, status):
                 msg = str(e)
                 if "404" in msg or "400" in msg or "NOT_FOUND" in msg:
                     break
+ss.last_error = msg[:300]
+                if "429" in msg or "RESOURCE_EXHAUSTED" in msg:
+                    status.write("⚠️ انتهت حصة هذا النموذج، جاري التجربة بنموذج آخر...")
+                    break
                 status.write("الخدمة مشغولة، جاري إعادة المحاولة...")
                 time.sleep(4 * (attempt + 1))
     return None
@@ -113,8 +117,7 @@ def generate(selected, n_items):
                 for it in part.get("items", []):
                     ss.history.append(str(it.get("q", ""))[:80])
         return True
-    st.warning("الخدمة مشغولة حالياً، حاول مرة أخرى بعد دقائق 🙏")
-    return False
+    st.warning("الخدمة مشغولة حالياً، حاول مرة أخرى بعد دقائق 🙏\n\nالسبب: " + ss.get("last_error", "غير معروف"))
 
 def esc(x):
     if isinstance(x, list):
