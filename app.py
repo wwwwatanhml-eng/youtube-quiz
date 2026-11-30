@@ -11,7 +11,7 @@ from google.genai import types
 st.set_page_config(page_title="صانع الأسئلة الوزارية", page_icon="📝")
 st.title("📝 صانع الأسئلة الوزارية من يوتيوب")
 
-MODELS = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 TYPES = {
     "fill": "املأ الفراغات الآتية بما يناسبها",
     "mcq": "اختر الإجابة الصحيحة",
@@ -114,7 +114,7 @@ def available_models(api_key):
 def call_gemini(source, prompt, status):
     api_key = st.secrets["GEMINI_API_KEY"]
     client = genai.Client(api_key=api_key)
-    models = available_models(api_key) or MODELS
+    models = MODELS
     errors = []
     if source["kind"] == "text":
         contents = prompt + "\n\nنص الفيديو:\n" + source["data"]
